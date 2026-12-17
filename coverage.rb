@@ -109,7 +109,7 @@ Dir.mktmpdir do |d|
       tracked_decl = { kind: 'FunctionDecl', name: 'tracked', children: [] }.merge(span_of(src_text, 'void tracked(){}'))
 
       dump_path = "#{d}/dump.json"
-      rows = [scale_decl, plain_decl, table_decl, round_decl, dispatch_decl, tracked_decl].map { |n| JSON.generate(n) }
+      rows = [scale_decl, plain_decl, table_decl, round_decl, dispatch_decl].map { |n| JSON.generate(n) }
       File.write(dump_path, rows.join("\n") + "\n")
 
       spec = {
@@ -128,6 +128,7 @@ Dir.mktmpdir do |d|
           },
           {
             name: 'plain',
+            leaves: [{ from: 'j', to: 'j' }, { from: 'k', to: 'k' }],
             rules: [{ lhs: 'p', op: '=', name: 'plainTerm', args: 'j k' }]
           },
           { name: 'table', numbers: 'nums' },
@@ -138,8 +139,7 @@ Dir.mktmpdir do |d|
               var_name: 'ok', name: 'useSingle', args: 'small contig',
               atoms: [{ from: 'n<=4096', to: 'small' }, { from: 'contig', to: 'contig' }]
             }]
-          },
-          { name: 'tracked' }
+          }
         ]
       }
       spec_path = "#{d}/spec.json"
@@ -171,7 +171,17 @@ Dir.mktmpdir do |d|
 
       File.write(bad_dump, rows[0..2].join("\n") + "\n")
       _, err = check.call([spec_path, d, src_path, bad_dump], false)
-      abort 'accepted missing decls' unless err.include?('expected 6 declarations, got 3')
+      abort 'accepted missing decls' unless err.include?('expected 5 declarations, got 3')
+
+      # Span-only declarations (no lowering rules, predicates, numbers, or rounding) fail closed.
+      span_spec = {
+        lean_output: 'Out.lean',
+        declarations: [{ name: 'tracked' }]
+      }
+      File.write("#{d}/span_spec.json", JSON.generate(span_spec))
+      File.write(bad_dump, JSON.generate(tracked_decl) + "\n")
+      _, err = check.call(["#{d}/span_spec.json", d, src_path, bad_dump], false)
+      abort 'accepted span-only decl' unless err.include?('tracked: SpanOnlyDeclaration')
 
       abi_in = "#{d}/abi.jsonl"
       abi_out = "#{d}/abi.tsv"

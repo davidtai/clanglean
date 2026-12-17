@@ -5,7 +5,7 @@ abort 'extensions' unless (%w[.c .h .cpp .m] - ClangLean::EXTENSIONS).empty?
 {
   'IfStmt'=>'branch', 'CXXForRangeStmt'=>'loop', 'ArraySubscriptExpr'=>'bounds',
   'InitListExpr'=>'initialization', 'LambdaExpr'=>'closure', 'CompoundAssignOperator'=>'arithmetic',
-  'ImplicitCastExpr'=>nil, 'CStyleCastExpr'=>'cast', 'CXXStaticCastExpr'=>'cast',
+  'ImplicitCastExpr'=>'cast', 'CStyleCastExpr'=>'cast', 'CXXStaticCastExpr'=>'cast',
   'CallExpr'=>'call', 'CXXMemberCallExpr'=>'call', 'ObjCMessageExpr'=>'call',
   'ReturnStmt'=>'control', 'VarDecl'=>nil, 'UnaryExprOrTypeTraitExpr'=>nil, 'FutureNode'=>'unknown'
 }.each do |kind, expected|

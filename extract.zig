@@ -10,7 +10,7 @@ const DistanceSpec = struct { accumulator: S, callee: S, name: S };
 const PredRule = struct { var_name: S, name: S, args: S, atoms: []const Pair };
 const DeclSpec = struct {
     name: S,
-    leaves: ?[]const Pair = null,
+    leaves: []const Pair = &.{},
     spellings: ?[]const Pair = null,
     casts: ?[]const CastSpec = null,
     calls: ?[]const clanglean.Call = null,
@@ -82,10 +82,11 @@ fn predAtom(n: Node) !S {
     for (current_pred_atoms) |p| if (eq(raw, p.from)) return p.to;
     return error.UnknownPredicateAtom;
 }
-fn lowerRound(out: *std.Io.Writer, n: Node, r: RoundNearestEven) !void {
-    var rounded: ?Node = null;
-    try n.findInit(r.var_name, &rounded);
-    const rounding = try (rounded orelse return error.MissingRounding).strip();
+fn lowerRound(out: *std.Io.Writer, n: *const Node, r: RoundNearestEven, consumed: *clanglean.Consumed) !void {
+    var rounded: ?*const Node = null;
+    try n.findVarDecl(r.var_name, &rounded);
+    const decl = rounded orelse return error.MissingRounding;
+    const rounding = try (try decl.only()).strip();
     if (record_sites) record(rounding.start, rounding.stop, r.name);
     const shift = try rounding.sides(">>");
     const plus = try shift[0].sides("+");
@@ -96,29 +97,52 @@ fn lowerRound(out: *std.Io.Writer, n: Node, r: RoundNearestEven) !void {
     if (bits >= 32 or !eq((try bias[0].strip()).name, r.input) or !eq((try retained[0].strip()).name, r.input) or bits != try retained[1].int() or try mask[1].int() != 1) return error.InvalidRounding;
     const divisor = @as(u32, 1) << @intCast(bits);
     try out.print("def {s} (x : Nat) := (x + {d} + x / {d} % 2) / {d}\n", .{ r.name, try bias[1].int(), divisor, divisor });
+    try consumed.put(mem, decl, {});
 }
-fn lowerDecl(out: *std.Io.Writer, source: S, spec: Spec, decl: DeclSpec, n: Node) !void {
+
+fn checkDerived(decl: DeclSpec) !void {
+    if (decl.casts) |casts| for (casts) |c| if (c.field.len == 0) return error.EmptyCastField;
+    if (decl.calls) |calls| for (calls) |p| if (p.field.len == 0) return error.EmptyCallField;
+}
+
+fn reportError(name: S, err: anyerror, u: clanglean.Unverified) noreturn {
+    if (err == error.UnverifiedNode) fail("{s}: unverified({s}, {d})", .{ name, u.kind, u.line });
+    fail("{s}: {s}", .{ name, @errorName(err) });
+}
+
+fn lowerDecl(out: *std.Io.Writer, source: S, spec: Spec, decl: DeclSpec, n: *const Node) !void {
+    try checkDerived(decl);
+    const has_lowering = decl.round_nearest_even != null or decl.numbers != null or
+        decl.predicates.len != 0 or decl.rules.len != 0 or decl.distances != null;
+    if (!has_lowering) return error.SpanOnlyDeclaration;
     if (spec.spans_output != null) try spans.writer.writeAll(try n.text(source));
-    if (decl.round_nearest_even) |r| try lowerRound(out, n, r);
+    var consumed: clanglean.Consumed = .empty;
+    var u: clanglean.Unverified = .{};
+    if (decl.round_nearest_even) |r| {
+        lowerRound(out, n, r, &consumed) catch |err| reportError(n.name, err, u);
+    }
     if (decl.numbers) |name| {
-        const list = try n.only();
+        const list = n.only() catch |err| fail("{s}: {s}", .{ n.name, @errorName(err) });
         if (record_sites) record(list.start, list.stop, name);
-        try list.emitNumbers(out, name);
+        list.emitNumbers(out, name) catch |err| reportError(n.name, err, u);
+        try consumed.put(mem, n, {});
     }
     if (decl.predicates.len != 0) {
         current_source = source;
         for (decl.predicates) |pr| {
-            var found: ?Node = null;
-            try n.findInit(pr.var_name, &found);
-            const cond = try (found orelse return error.MissingPredicate).strip();
+            var found: ?*const Node = null;
+            n.findVarDecl(pr.var_name, &found) catch |err| reportError(n.name, err, u);
+            const decl_node = found orelse fail("{s}: MissingPredicate", .{n.name});
+            const cond = (decl_node.only() catch |err| reportError(n.name, err, u)).strip() catch |err| reportError(n.name, err, u);
             current_pred_atoms = pr.atoms;
-            const term = clanglean.predicate(mem, cond, predAtom) catch |err| fail("{s}: {s}", .{ n.name, @errorName(err) });
+            const term = clanglean.predicate(mem, cond, predAtom) catch |err| reportError(n.name, err, u);
             if (record_sites) record(cond.start, cond.stop, pr.name);
             try out.print("def {s} ({s} : Bool) : Bool := {s}\n", .{ pr.name, pr.args, term });
+            try consumed.put(mem, decl_node, {});
         }
     }
     if (decl.rules.len != 0) {
-        const leaves: ?[]const [2]S = if (decl.leaves) |l| try toPairs(l) else null;
+        const leaves = try toPairs(decl.leaves);
         const spellings = try toPairs(decl.spellings orelse spec.spellings);
         const casts = try toCasts(decl.casts orelse spec.casts);
         const ctx: clanglean.Context = .{
@@ -129,16 +153,30 @@ fn lowerDecl(out: *std.Io.Writer, source: S, spec: Spec, decl: DeclSpec, n: Node
             .casts = casts,
             .calls = decl.calls orelse spec.calls,
             .record = if (record_sites) record else null,
+            .consumed = &consumed,
+            .unverified = &u,
         };
-        ctx.terms(out, n, decl.rules) catch |err| fail("{s}: {s}", .{ n.name, @errorName(err) });
+        ctx.terms(out, n, decl.rules) catch |err| reportError(n.name, err, u);
     }
     if (decl.distances) |d| {
         try out.print("def {s} : List Nat := [", .{d.name});
         var count: usize = 0;
-        try n.distances(d.accumulator, d.callee, out, &count);
+        var run: clanglean.Reductions = .{
+            .accumulator = d.accumulator,
+            .callee = d.callee,
+            .out = out,
+            .count = &count,
+            .allocator = mem,
+            .source = source,
+            .consumed = &consumed,
+            .unverified = &u,
+        };
+        run.collect(n) catch |err| reportError(n.name, err, u);
         try out.writeAll("]\n");
     }
+    clanglean.audit(&consumed, n, source, &u) catch |err| reportError(n.name, err, u);
 }
+
 fn emitAbiTsv(in_path: S, out_path: S) !void {
     var sigs: std.StringHashMapUnmanaged(S) = .empty;
     var names: std.ArrayList(S) = .empty;
@@ -171,6 +209,9 @@ pub fn main(init: std.process.Init) !void {
     if (args.len == 4 and eq(args[1], "--abi")) return emitAbiTsv(args[2], args[3]);
     if (args.len < 5 or (args.len - 3) % 2 != 0) return error.ExpectedSpecOutputAndSourcePairs;
     const spec = try std.json.parseFromSliceLeaky(Spec, mem, try read(args[1]), .{});
+    for (spec.casts) |c| if (c.field.len == 0) fail("EmptyCastField", .{});
+    for (spec.calls) |p| if (p.field.len == 0) fail("EmptyCallField", .{});
+    for (spec.declarations) |decl| checkDerived(decl) catch |err| fail("{s}: {s}", .{ decl.name, @errorName(err) });
     const out_dir = args[2];
     record_sites = spec.sites_output != null;
     spans = std.Io.Writer.Allocating.init(mem);
@@ -193,7 +234,7 @@ pub fn main(init: std.process.Init) !void {
             const root = try clanglean.parse(mem, row, source);
             const decl = decl_map.get(root.name) orelse fail("unknown declaration {s}", .{root.name});
             if ((try seen.getOrPut(mem, root.name)).found_existing) fail("ambiguous declaration {s}", .{root.name});
-            try lowerDecl(&lean.writer, source, spec, decl, root);
+            lowerDecl(&lean.writer, source, spec, decl, &root) catch |err| fail("{s}: {s}", .{ root.name, @errorName(err) });
         }
     }
     if (seen.count() != spec.declarations.len) fail("expected {d} declarations, got {d}", .{ spec.declarations.len, seen.count() });

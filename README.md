@@ -33,13 +33,22 @@ consumer-supplied JSON specification.
   `FieldDecl`, `EnumDecl` + `EnumConstantDecl`, `TypedefDecl`/`TypeAliasDecl`,
   and preprocessed `CallExpr` attribution (`--calls`).
 - **C++17 host subset:** `NamespaceDecl`, `CXXRecordDecl`, `CXXMethodDecl`,
-  `FunctionTemplateDecl` primary unwrapping, transparent temporary wrappers
-  (`MaterializeTemporaryExpr`, `ExprWithCleanups`, `CXXBindTemporaryExpr`,
-  `ConstantExpr`), `CXXMemberCallExpr` spellings, explicit casts
-  (`CStyleCastExpr`, `CXXStaticCastExpr`, `CXXFunctionalCastExpr`,
-  `CXXReinterpretCastExpr`, `CXXConstCastExpr`), and Boolean dispatch
-  predicates. Unmodeled C++ constructs (`CXXThrowExpr`, `CXXTryStmt`,
-  `CXXDynamicCastExpr`, `LambdaExpr`) fail closed.
+  `FunctionTemplateDecl` primary unwrapping, `CXXMemberCallExpr` spellings,
+  explicit and implicit casts (`CStyleCastExpr`, `CXXStaticCastExpr`,
+  `CXXFunctionalCastExpr`, `CXXReinterpretCastExpr`, `CXXConstCastExpr`,
+  `ImplicitCastExpr`), and Boolean dispatch predicates. Unmodeled C++
+  constructs (`CXXThrowExpr`, `CXXTryStmt`, `CXXDynamicCastExpr`,
+  `LambdaExpr`) and every unconsumed node fail closed with
+  `unverified(node_kind, line)`.
+- **Whole-unit node accounting:** every statement and expression in a targeted
+  declaration must be consumed by a lowering rule (or be `ParenExpr`,
+  `NullStmt`, or a `CompoundStmt`/`DeclStmt` container). No `ImplicitCastExpr`
+  is stripped; casts, calls, leaves, and typed operators require explicit
+  non-empty rules. `leaves: null`, `field: ""`, silent rule site filters, and
+  span-only declarations are rejected.
+- **Operator typing:** `/`, `%`, `>>`, and `/=` classify operand types as
+  float, signed integer, or unsigned integer (`div`/`div_s`/`div_u`,
+  `mod_s`/`mod_u`, `shr_s`/`shr_u`) and fail on mixed or missing types.
 - **Objective-C:** `ObjCMessageExpr` normalization (`selector`) and
   classification.
 

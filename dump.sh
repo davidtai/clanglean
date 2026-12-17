@@ -67,7 +67,7 @@ elif [[ $abi_decls == 1 ]]; then
     args+=(-c --arg prefix "$prefix" -f "$dir/abi.jq")
 elif [[ $calls_mode == 1 ]]; then
     [[ -z $prefix && $templates_only == false ]] || usage
-    args+=(-c --arg call_prefix "$call_prefix" -f "$dir/calls.jq")
+    args+=(-c --arg call_prefix "$call_prefix" --rawfile src "$1" -f "$dir/calls.jq")
 elif [[ -n $filter ]]; then
     [[ -z $call_prefix && $templates_only == false ]] || usage
     if [[ -n $prefix ]]; then compiler+=(-Xclang -ast-dump-filter -Xclang "$prefix"); fi

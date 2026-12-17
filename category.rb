@@ -14,7 +14,8 @@ module ClangLean
       return 'predicate' if %w[== != >= <= > < || &&].include?(op)
       op == '=' ? 'assignment' : 'arithmetic'
     when 'CompoundAssignOperator', 'UnaryOperator' then 'arithmetic'
-    when 'ImplicitCastExpr', 'CXXBoolLiteralExpr', 'CXXNullPtrLiteralExpr' then nil
+    when 'ImplicitCastExpr' then 'cast'
+    when 'CXXBoolLiteralExpr', 'CXXNullPtrLiteralExpr' then nil
     when /CastExpr$/, 'CXXUnresolvedConstructExpr' then 'cast'
     when /CallExpr$/, 'CXXConstructExpr', 'ObjCMessageExpr' then 'call'
     when 'ReturnStmt', 'BreakStmt', 'ContinueStmt' then 'control'
