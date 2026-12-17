@@ -30,6 +30,7 @@ jobs:
           echo "$PWD/zig-aarch64-macos-0.17.1" >> "$GITHUB_PATH"
       - run: zig build-exe extract.zig -fno-emit-bin
       - run: zig test tests.zig
+      - run: zig test stmt_ir_tests.zig
       - run: ruby coverage.rb
       - run: bash test-filters.sh
       - run: ruby test-category.rb

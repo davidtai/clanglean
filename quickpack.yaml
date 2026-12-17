@@ -5,7 +5,7 @@ package:
   license: Apache-2.0
   description: Generic C, C++, and Objective-C Clang-JSON AST frontend and Lean term generator
 scripts:
-  test: zig test tests.zig && ruby test-category.rb && bash test-filters.sh
+  test: zig test tests.zig && zig test stmt_ir_tests.zig && ruby test-category.rb && bash test-filters.sh
   coverage: ruby coverage.rb
   extract: zig run extract.zig --
   dump: bash dump.sh
